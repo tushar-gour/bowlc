@@ -70,7 +70,16 @@ enum
     TOKEN_TYPE_SYMBOL,
     TOKEN_TYPE_NUMBER,
     TOKEN_TYPE_STRING,
-    TOKEN_TYPE_NEWLINE
+    TOKEN_TYPE_NEWLINE,
+    TOKEN_TYPE_COMMENT
+};
+
+enum
+{
+    NUMBER_TYPE_NORMAL,
+    NUMBER_TYPE_LONG,
+    NUMBER_TYPE_FLOAT,
+    NUMBER_TYPE_DOUBLE
 };
 
 struct token
@@ -88,6 +97,11 @@ struct token
         unsigned long long llnum;
         void *any;
     };
+
+    struct token_number
+    {
+        int type;
+    } num;
 
     // true if there is whitespace between two tokens or current and next token
     bool whitespace;
@@ -140,6 +154,8 @@ struct compile_process
         const char *abs_path;
     } cfile;
 
+    struct vector *token_vec;
+
     FILE *ofile;
 };
 
@@ -153,8 +169,6 @@ char compile_process_next_char(struct lex_process *lex_process);
 char compile_process_peek_char(struct lex_process *lex_process);
 void compile_process_push_char(struct lex_process *lex_process, char c);
 
-bool token_is_keyword(struct token *token, const char *value);
-
 struct lex_process *lex_process_create(
     struct compile_process *compiler,
     struct lex_process_functions *functions,
@@ -165,5 +179,9 @@ void *lex_process_private(struct lex_process *process);
 struct vector *lex_process_tokens(struct lex_process *process);
 
 int lex(struct lex_process *process);
+
+struct lex_process *tokens_build_for_string(struct compile_process *compiler, const char *str);
+
+bool token_is_keyword(struct token *token, const char *value);
 
 #endif

@@ -24,7 +24,7 @@ all: ${OBJECTS}
 
 ./build/helpers/vector.o: ./helpers/vector.c
 	gcc ./helpers/vector.c ${INCLUDES} -o ./build/helpers/vector.o -g -c
-
+	
 clean:
-	rm ./main
-	rm -rf ${OBJECTS}
+	if exist main.exe del /f /q main.exe
+	for /F %%f in ('echo ${OBJECTS}') do if exist %%f del /f /q %%f
