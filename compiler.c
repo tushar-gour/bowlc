@@ -52,6 +52,11 @@ int compile_file(const char *filename, const char *out_filename, int flags)
 
     // todo perform parsing
 
+    if (parse(process) != PARSE_ALL_OK)
+    {
+        return COMPILER_FAILED_WITH_ERRORS;
+    }
+
     // todo perform code generation
 
     return COMPILER_FILE_COMPILED_OK;
