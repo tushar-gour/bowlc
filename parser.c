@@ -18,10 +18,10 @@ struct history *history_begin(int flags)
     return history;
 }
 
-struct history *history_begin(struct history *history, int flags)
+struct history *history_down(struct history *history, int flags)
 {
     struct history *new_history = calloc(1, sizeof(struct history));
-    memccpy(new_history, history, sizeof(struct history));
+    memcpy(new_history, history, sizeof(struct history));
     new_history->flags = flags;
 
     return new_history;
@@ -65,7 +65,7 @@ void parse_single_token_to_node()
     switch (token->type)
     {
     case TOKEN_TYPE_NUMBER:
-        node = node_create();
+        node = node_create(&(struct node){.type = NODE_TYPE_NUMBER, .llnum = token->llnum});
         break;
 
     default:
@@ -101,6 +101,65 @@ void parse_expressionable_for_op(struct history *history, const char *op)
     parse_expressionable(history);
 }
 
+static int parser_got_precedence_for_operator(const char *op, struct expressionable_op_precedence_group **group_out)
+{
+    *group_out = NULL;
+    for (int i = 0; i < TOTAL_OPERATOR_GROUPS; i++)
+    {
+        for (int b = 0; op_precedence[i].operators[b]; b++)
+        {
+            const char *_op = op_precedence[i].operators[b];
+            if (S_EQ(op, _op))
+            {
+                *group_out = &op_precedence;
+                return i;
+            }
+        }
+    }
+}
+
+static bool parser_left_op_has_priority(const char *op_left, const char *op_right)
+{
+    struct expressionable_op_precedence_group *group_left = NULL;
+    struct expressionable_op_precedence_group *group_right = NULL;
+
+    if (S_EQ(group_left, group_right))
+    {
+        return false;
+    }
+
+    int precedence_left = parser_got_precedence_for_operator(op_left, &group_left);
+    int precedence_right = parser_got_precedence_for_operator(op_right, &group_right);
+
+    if (group_left->associativity == ASSOCIATIVITY_RIGHT_TO_LEFT)
+    {
+        return false;
+    }
+
+    return precedence_left <= precedence_right;
+}
+
+void parser_node_shift_children_left(struct node *node)
+{
+    assert(node->type == NODE_TYPE_EXPRESSION);
+    assert(node->exp.right->type == NODE_TYPE_EXPRESSION);
+
+    const char *right_op = node->exp.right->exp.op;
+    struct node *new_exp_left_node = node->exp.left;
+    struct node *new_exp_right_node = node->exp.right->exp.left;
+
+    make_exp_node(new_exp_left_node, new_exp_right_node, node->exp.op);
+
+    // (50 * 20)
+    struct node *new_left_operand = node_pop();
+    // 120
+    struct node *new_right_operand = node->exp.right->exp.right;
+
+    node->exp.left = new_left_operand;
+    node->exp.right = new_right_operand;
+    node->exp.op = right_op;
+}
+
 void parse_reorder_expression(struct node **node_out)
 {
     struct node *node = *node_out;
@@ -108,6 +167,34 @@ void parse_reorder_expression(struct node **node_out)
     if (node->type != NODE_TYPE_EXPRESSION)
     {
         return;
+    }
+
+    // no expressions
+    if (node->exp.left->type != NODE_TYPE_EXPRESSION && node->exp.right->type != NODE_TYPE_EXPRESSION)
+    {
+        return;
+    }
+
+    // 50*E(30+20)
+    /**
+     * 50 * EXPRESSION
+     * EXP (50 * EXP (30+20))
+     * (50 * 30) + 20
+     */
+    if (node->exp.left->type != NODE_TYPE_EXPRESSION &&
+        node->exp.right && node->exp.right->type == NODE_TYPE_EXPRESSION)
+    {
+        const char *right_op = node->exp.right->exp.op;
+
+        if (parser_left_op_has_priority(node->exp.op, right_op))
+        {
+            // 50 * E(20 + 120)
+            parser_node_shift_children_left(node);
+            // E(50 * 20) + 120
+
+            parse_reorder_expression(&node->exp.left);
+            parse_reorder_expression(&node->exp.right);
+        }
     }
 }
 
@@ -127,11 +214,11 @@ void parse_exp_normal(struct history *history)
 
     // pop off the left node
     node_pop();
-    node_left->flags |= NODE_FLAG_INSIDE_EXPRESSION;
+    node_left->flag |= NODE_FLAG_INSIDE_EXPRESSION;
     parse_expressionable_for_op(history_down(history, history->flags), op);
 
     struct node *node_right = node_pop();
-    node_right->flags |= NODE_FLAG_INSIDE_EXPRESSION;
+    node_right->flag |= NODE_FLAG_INSIDE_EXPRESSION;
 
     make_exp_node(node_left, node_right, op);
     struct node *exp_node = node_pop();
@@ -146,6 +233,112 @@ int parse_exp(struct history *history)
 {
     parse_exp_normal(history);
     return 0;
+}
+
+void parse_identifier(struct history *history)
+{
+    assert(token_peek_next()->type == NODE_TYPE_IDENTIFIER);
+    parse_single_token_to_node();
+}
+
+static bool is_keyword_variable_moidfier(const char *val)
+{
+    return S_EQ(val, "unsigned") ||
+           S_EQ(val, "signed") ||
+           S_EQ(val, "static") ||
+           S_EQ(val, "const") ||
+           S_EQ(val, "extern") ||
+           S_EQ(val, "__ignore_typecheck__");
+}
+
+void parse_datatype_modifiers(struct datatype *dtype)
+{
+    struct token *token = token_peek_next();
+
+    while (token && token->type == TOKEN_TYPE_KEYWORD)
+    {
+        if (!is_keyword_variable_modifier(token->sval))
+        {
+            break;
+        }
+
+        if (S_EQ(token->sval, "signed"))
+        {
+            dtype->flags |= DATATYPE_FLAG_IS_SIGNED;
+        }
+        else if (S_EQ(token->sval, "unsigned"))
+        {
+            dtype->flags &= ~DATATYPE_FLAG_IS_SIGNED;
+        }
+        else if (S_EQ(token->sval, "static"))
+        {
+            dtype->flags |= DATATYPE_FLAG_IS_STATIC;
+        }
+        else if (S_EQ(token->sval, "const"))
+        {
+            dtype->flags |= DATATYPE_FLAG_IS_CONST;
+        }
+        else if (S_EQ(token->sval, "extern"))
+        {
+            dtype->flags |= DATATYPE_FLAG_IS_EXTERN;
+        }
+        else if (S_EQ(token->sval, "__ignore_typecheck__"))
+        {
+            dtype->flags |= DATATYPE_FLAG_IGNORE_TYPE_CHECKING;
+        }
+
+        token_next();
+        token = token_peek_next();
+    }
+}
+
+void parser_get_datatype_token(struct token **datatype_token, struct token **datatype_secondary_token)
+{
+    *datatype_token = token_next();
+    struct token *next_token = token_peek_next();
+
+    if (token_is_primitive_keyword(next_token))
+    {
+        *datatype_secondary_token = next_token;
+        token_next();
+    }
+}
+
+void parse_datatype_type(struct datatype *dtype)
+{
+    struct token *datatype_token = NULL;
+    struct token *datatype_secondary_token = NULL;
+
+    parser_get_datatype_token(&datatype_token, &datatype_secondary_token);
+
+    int expected_type = parser_datatype_expected_for_type_string(datatype_token->sval);
+}
+
+void parse_datatype(struct datatype *dtype)
+{
+    memset(dtype, 0, sizeof(struct datatype));
+    dtype->flags |= DATATYPE_FLAG_IS_SIGNED;
+
+    parse_datatype_modifiers(dtype);
+    parse_datatype_type(dtype);
+    parse_datatype_modifiers(dtype);
+}
+
+void parse_variable_function_or_struct_union(struct history *history)
+{
+    struct datatype dtype;
+    parse_datatype(&dtype);
+}
+
+void parse_keyword(struct history *history)
+{
+    struct token *token = token_peek_next();
+
+    if (is_keyword_variable_moidfier(token->sval) || keyword_is_datatype(token->sval))
+    {
+        parse_variable_function_or_struct_union(history);
+        return;
+    }
 }
 
 int parse_expressionable_single(struct history *history)
@@ -165,8 +358,17 @@ int parse_expressionable_single(struct history *history)
         parse_single_token_to_node();
         break;
 
+    case TOKEN_TYPE_IDENTIFIER:
+        parse_identifier(history);
+        break;
+
     case TOKEN_TYPE_OPERATOR:
         parse_exp(history);
+        res = 0;
+        break;
+
+    case TOKEN_TYPE_KEYWORD:
+        parse_keyword(history);
         res = 0;
         break;
     }
@@ -184,7 +386,10 @@ void parse_expressionable(struct history *history)
 int parse_next()
 {
     struct token *token = token_peek_next();
-    it(!token) return -1;
+    if (!token)
+    {
+        return -1;
+    }
 
     int res = 0;
     switch (token->type)

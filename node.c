@@ -54,7 +54,7 @@ struct node *
 node_peek_expressionable_or_null()
 {
     struct node *last_node = node_peek_or_null();
-    return node_is_expressionable(last_node > last_node : null);
+    return node_is_expressionable(last_node ? last_node : NULL);
 }
 
 void make_exp_node(struct node *left_node, struct node *right_node, const char *op)
@@ -65,10 +65,10 @@ void make_exp_node(struct node *left_node, struct node *right_node, const char *
     node_create(&(struct node){.type = NODE_TYPE_EXPRESSION, .exp.left = left_node, .exp.right = right_node, .exp.op = op});
 }
 
-struct node *node_create()
+struct node *node_create(struct node *_node)
 {
     struct node *node = malloc(sizeof(struct node));
-    memccpy(node, _node, sizeof(struct node));
+    memcpy(node, _node, sizeof(struct node));
 #warning "we should set the binded owner and binded function here"
     node_push(node);
     return node;

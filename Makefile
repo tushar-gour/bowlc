@@ -23,7 +23,7 @@ all: ${OBJECTS}
 	gcc parser.c ${INCLUDES} -o ./build/parser.o -g -c
 
 ./build/node.o: ./node.c
-	gcc node.c ${INCLUDES} -o ./build/node.o -g -c
+	gcc node.c ${INCLUDES} -o ./build/node.o -g -c 
 
 ./build/node.o: ./expressionable.c
 	gcc expressionable.c ${INCLUDES} -o ./build/expressionable.o -g -c
